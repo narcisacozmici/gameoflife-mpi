@@ -1,0 +1,548 @@
+\documentclass[12pt,a4paper]{article}
+
+% ── Pachete ────────────────────────────────────────────────
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[romanian]{babel}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{parskip}
+%\usepackage{microtype}
+\usepackage{caption}
+
+% ── Geometrie pagina ───────────────────────────────────────
+\geometry{
+  a4paper,
+  top=2.5cm, bottom=2.5cm,
+  left=3cm,  right=2.5cm
+}
+
+% ── Header / Footer ────────────────────────────────────────
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{\small Conway's Game of Life -- Simulator MPI}
+\lhead{\small Master SIC}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ── Culori si stil cod ─────────────────────────────────────
+\definecolor{codebg}{RGB}{245,245,245}
+\definecolor{codekey}{RGB}{0,0,200}
+\definecolor{codecomment}{RGB}{60,128,49}
+\definecolor{codestring}{RGB}{163,21,21}
+
+\lstset{
+  language=C,
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{codekey}\bfseries,
+  commentstyle=\color{codecomment}\itshape,
+  stringstyle=\color{codestring},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=8pt,
+  frame=single,
+  frameround=tttt,
+  breaklines=true,
+  tabsize=4,
+  showstringspaces=false,
+  captionpos=b,
+  morekeywords={MPI_Init,MPI_Finalize,MPI_Comm_rank,MPI_Comm_size,
+                MPI_Send,MPI_Recv,MPI_Isend,MPI_Irecv,MPI_Waitall,
+                MPI_Barrier,MPI_Wtime,MPI_Reduce,MPI_COMM_WORLD,
+                MPI_INT,MPI_LONG,MPI_DOUBLE,MPI_SUM,MPI_Request,
+                MPI_STATUS_IGNORE,MPI_STATUSES_IGNORE}
+}
+
+% ── Titlu sectiuni ─────────────────────────────────────────
+\titleformat{\section}
+  {\large\bfseries\color{black}}
+  {\thesection.}{0.5em}{}[\titlerule]
+\titleformat{\subsection}
+  {\normalsize\bfseries}
+  {\thesubsection.}{0.5em}{}
+
+% ── Document ───────────────────────────────────────────────
+\begin{document}
+
+% ── Pagina de titlu ────────────────────────────────────────
+\begin{titlepage}
+\centering
+\vspace*{1cm}
+{\LARGE\bfseries Universitatea ``\c{S}tefan cel Mare'' Suceava\\[0.3cm]}
+{\large Facultatea de Inginerie Electric\u{a} \c{s}i \c{S}tiin\c{t}a Calculatoarelor\\[0.2cm]}
+{\large Master -- Sisteme Informatice \c{s}i Comunica\c{t}ii\\[2cm]}
+
+{\Huge\bfseries Simulator Paralel Distribuit\\[0.3cm]}
+{\LARGE Conway's Game of Life\\[0.3cm]}
+{\large cu MPI -- Descompunere de Domeniu \c{s}i Halo Exchange\\[3cm]}
+
+\begin{tabular}{rl}
+  \textbf{Student:}    & Cozmici Narcisa Lăcrămioara \\[0.3cm]
+  \textbf{Disciplina:} & Algoritmi Paraleli Avansa\c{t}i \\[0.3cm]
+  \textbf{Platforma:}  & WSL2 / Ubuntu 24.04 / OpenMPI 4.1.6 \\[0.3cm]
+  \textbf{An:}         & 2024--2025 \\
+\end{tabular}
+
+\vfill
+{\large Suceava, 2025}
+\end{titlepage}
+
+% ── Cuprins ────────────────────────────────────────────────
+\tableofcontents
+\newpage
+
+% ═══════════════════════════════════════════════════════════
+\section{Introducere în automate celulare și Conway's Game of Life}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Automate celulare}
+
+Un \textbf{automat celular} este un model matematic discret, definit pe o
+gril\u{a} regulat\u{a} de celule, fiecare av\^{a}nd un num\u{a}r finit de
+st\u{a}ri posibile. La fiecare pas de timp, starea fiec\u{a}rei celule se
+actualizeaz\u{a} simultan, pe baza unui set fix de reguli care depind exclusiv
+de starea celulei \c{s}i a vecinilor s\u{a}i imedia\c{t}i.
+
+Conceptul a fost introdus de John von Neumann \c{s}i Stanislaw Ulam \^{i}n
+anii 1940, ca model pentru auto-replicarea sistemelor biologice. De atunci,
+automatele celulare au g\u{a}sit aplica\c{t}ii vaste: simularea dinamicii
+fluidelor, modelarea cre\c{s}terii tumorilor, generarea de texturi procedurale
+\^{i}n grafic\u{a} pe calculator \c{s}i criptografie.
+
+\subsection{Conway's Game of Life}
+
+\textbf{Conway's Game of Life} a fost publicat de matematicianul britanic
+John Horton Conway \^{i}n 1970, \^{i}n revista \textit{Scientific American},
+prin articolul lui Martin Gardner \cite{gardner1970}. Este cel mai cunoscut
+automat celular bidimensional \c{s}i func\c{t}ioneaz\u{a} pe o gril\u{a}
+2D toroidal\u{a} (margini periodice), dup\u{a} exact \textbf{patru reguli}:
+
+\begin{enumerate}
+  \item O celul\u{a} \textbf{vie} cu mai pu\c{t}in de 2 vecini vii
+        \textbf{moare} (subpopulare).
+  \item O celul\u{a} \textbf{vie} cu 2 sau 3 vecini vii
+        \textbf{supravie\c{t}uie\c{s}te}.
+  \item O celul\u{a} \textbf{vie} cu mai mult de 3 vecini vii
+        \textbf{moare} (suprapopulare).
+  \item O celul\u{a} \textbf{moart\u{a}} cu exact 3 vecini vii
+        \textbf{devine vie} (reproducere).
+\end{enumerate}
+
+\subsection{Pattern-uri clasice}
+
+\^{I}n ciuda simplicit\u{a}\c{t}ii regulilor, Game of Life exibiteaz\u{a}
+comportament extrem de complex. Cele mai cunoscute pattern-uri sunt:
+
+\begin{itemize}
+  \item \textbf{Still lifes} (structuri stabile): \textit{Block}, \textit{Beehive}
+  \item \textbf{Oscillators} (se repet\u{a} periodic): \textit{Blinker} (period 2),
+        \textit{Pulsar} (period 3)
+  \item \textbf{Spaceships} (se deplaseaz\u{a}): \textit{Glider}, \textit{LWSS}
+  \item \textbf{Guns} (emit spaceships la infinit): \textit{Gosper Glider Gun}
+\end{itemize}
+
+% ═══════════════════════════════════════════════════════════
+\section{Algoritmul serial}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Descriere}
+
+Algoritmul serial parcurge grila celul\u{a} cu celul\u{a}, calculeaz\u{a}
+num\u{a}rul de vecini vii pentru fiecare pozi\c{t}ie \c{s}i aplic\u{a}
+regulile Conway. Se folosesc \textbf{dou\u{a} buffere} (double buffering):
+grila curent\u{a} \c{s}i grila urm\u{a}toare. Dup\u{a} fiecare genera\c{t}ie,
+pointerii sunt inversa\c{t}i (\textit{pointer swap}), evit\^{a}nd copierea
+datelor.
+
+\textbf{Grila toroidal\u{a}} este implementat\u{a} prin aritm\u{a}tic\u{a}
+modular\u{a}: vecinul de deasupra liniei 0 este linia $N-1$, iar vecinul
+din dreapta coloanei $M-1$ este coloana 0.
+
+\subsection{Pseudocod}
+
+\begin{lstlisting}[caption={Algoritmul serial Game of Life}]
+// Initializare
+srand(seed)
+pentru fiecare celula (i,j):
+    grid[i][j] = (rand() % 100 < 30) ? VIU : MORT
+
+// Evolutie
+pentru gen = 1 la G:
+    pentru fiecare celula (i,j):
+        n = numara_vecini(grid, i, j)
+        daca grid[i][j] == VIU:
+            next[i][j] = (n==2 || n==3) ? VIU : MORT
+        altfel:
+            next[i][j] = (n==3) ? VIU : MORT
+    swap(grid, next)
+
+// Numarare vecini (grila toroidala)
+count_neighbors(g, r, c):
+    count = 0
+    pentru dr in {-1, 0, 1}:
+        pentru dc in {-1, 0, 1}:
+            daca (dr,dc) != (0,0):
+                nr = (r + dr + ROWS) % ROWS
+                nc = (c + dc + COLS) % COLS
+                count += g[nr][nc]
+    return count
+\end{lstlisting}
+
+\subsection{Complexitate}
+
+\begin{itemize}
+  \item \textbf{Timp:} $O(G \cdot N \cdot M)$, unde $G$ = genera\c{t}ii,
+        $N \times M$ = dimensiunea grilei.
+  \item \textbf{Spa\c{t}iu:} $O(N \cdot M)$ pentru dou\u{a} buffere.
+  \item \textbf{Limitare la grile mari:} pentru $N=M=10000$ \c{s}i $G=100$,
+        necesit\u{a} $\approx 10^9$ opera\c{t}ii -- inacceptabil pe un
+        singur procesor.
+\end{itemize}
+
+\subsection{Rezultate seriale}
+
+\begin{table}[H]
+\centering
+\caption{Performan\c{t}a versiunii seriale}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Gril\u{a}} & \textbf{Genera\c{t}ii} &
+\textbf{Timp (s)} & \textbf{ms/genera\c{t}ie} \\
+\midrule
+$1000 \times 1000$ & 100 & 1.54  & 15.4  \\
+$5000 \times 5000$ & 100 & 40.17 & 401.7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ═══════════════════════════════════════════════════════════
+\section{Modele de paralelizare și provocări MPI}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Memoria distribuită și MPI}
+
+\textbf{MPI} (Message Passing Interface) este standardul dominant pentru
+programarea paralel\u{a} pe sisteme cu memorie distribuit\u{a}. Fiecare
+proces MPI are un spa\c{t}iu de adrese propriu; schimbul de date se face
+exclusiv prin mesaje explicite.
+
+\subsection{Descompunere de domeniu 1D}
+
+Grila $N \times M$ este \^{i}mp\u{a}r\c{t}it\u{a} \^{i}n \textbf{benzi orizontale}
+(descompunere 1D pe linii). Cu $p$ procese, fiecare prime\c{s}te
+$\lfloor N/p \rfloor$ linii:
+
+\begin{equation}
+  \text{proces } k \text{ calculeaz\u{a} liniile }
+  [k \cdot \lfloor N/p \rfloor,\; (k+1) \cdot \lfloor N/p \rfloor - 1]
+\end{equation}
+
+\subsection{Halo Exchange}
+
+Calculul genera\c{t}iei urm\u{a}toare pentru linia de margine a unui proces
+necesit\u{a} linia adiacent\u{a} de la procesul vecin -- aceasta se
+nume\c{s}te \textbf{linie fantom\u{a} (halo)}. La fiecare pas:
+
+\begin{enumerate}
+  \item Fiecare proces \textbf{trimite} prima \c{s}i ultima sa linie c\u{a}tre
+        vecinii de sus \c{s}i jos.
+  \item Fiecare proces \textbf{prime\c{s}te} liniile fantom\u{a} de la vecini.
+  \item Abia dup\u{a} primirea halo-ului se calculeaz\u{a} genera\c{t}ia
+        urm\u{a}toare.
+\end{enumerate}
+
+\subsection{Topologia toroidal\u{a}}
+
+Pe grila toroidal\u{a}, procesul 0 este vecin cu procesul $p-1$.
+Vecinii se calculeaz\u{a} prin aritm\u{a}tic\u{a} modular\u{a}:
+
+\begin{lstlisting}[caption={Calculul vecinilor MPI}]
+int prev = (rank - 1 + size) % size;  // vecin sus
+int next = (rank + 1)        % size;  // vecin jos
+\end{lstlisting}
+
+% ═══════════════════════════════════════════════════════════
+\section{Design-ul soluției paralele propuse}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Strategia de parti\c{t}ionare}
+
+S-a ales \textbf{descompunerea 1D pe linii} datorit\u{a} simplicit\u{a}\c{t}ii
+implement\u{a}rii \c{s}i volumului redus de comunicare: fiecare proces
+comunic\u{a} doar \textbf{dou\u{a} linii} de $M$ elemente pe genera\c{t}ie
+(una sus, una jos), indiferent de dimensiunea grilei.
+
+Fiecare proces aloc\u{a} un buffer de $(local\_rows + 2) \times M$ celule,
+unde liniile 0 \c{s}i $local\_rows+1$ sunt liniile halo.
+
+\subsection{Pseudocod MPI complet}
+
+\begin{lstlisting}[caption={Pseudocod versiunea MPI cu overlap}]
+MPI_Init()
+rank = MPI_Comm_rank()
+size = MPI_Comm_size()
+local_rows = ROWS / size
+prev = (rank - 1 + size) % size
+next = (rank + 1) % size
+
+// Distributie date initiale
+daca rank == 0:
+    genereaza grila completa
+    pentru p in 1..size-1: MPI_Send(portiunea[p] -> p)
+altfel:
+    MPI_Recv(portiunea mea de la 0)
+
+MPI_Barrier()  // sincronizare inainte de timing
+t_start = MPI_Wtime()
+
+pentru gen = 1 la G:
+    // PASUL 1: Porneste halo exchange (non-blocking)
+    MPI_Isend(linia[1]          -> prev, tag=0)
+    MPI_Isend(linia[local_rows] -> next, tag=1)
+    MPI_Irecv(halo_sus          <- prev, tag=1)
+    MPI_Irecv(halo_jos          <- next, tag=0)
+
+    // PASUL 2: Calculeaza interiorul (overlap cu comunicatia)
+    calculeaza liniile [2, local_rows-1]
+
+    // PASUL 3: Asteapta finalizarea halo-ului
+    MPI_Waitall(4 requests)
+
+    // PASUL 4: Calculeaza marginile (depind de halo)
+    calculeaza linia 1 si linia local_rows
+
+    swap(current, next)
+
+t_end = MPI_Wtime()
+MPI_Finalize()
+\end{lstlisting}
+
+\subsection{Alegerea comunica\c{t}iilor non-blocking}
+
+S-au folosit \texttt{MPI\_Isend} / \texttt{MPI\_Irecv} (non-blocking) \^{i}n
+loc de \texttt{MPI\_Send} / \texttt{MPI\_Recv} (blocking) din dou\u{a} motive:
+
+\begin{itemize}
+  \item \textbf{Evitarea deadlock-ului:} la blocking, dac\u{a} to\c{t}i
+        procesorii ar apela \texttt{MPI\_Send} simultan, programul s-ar
+        bloca (buffer insuficient). Non-blocking elimin\u{a} acest risc.
+  \item \textbf{Overlap calcul-comunica\c{t}ie:} comunica\c{t}ia ruleaz\u{a}
+        \^{i}n fundal \^{i}n timp ce se calculeaz\u{a} interiorul grilei.
+\end{itemize}
+
+% ═══════════════════════════════════════════════════════════
+\section{Analiză teoretică a performanței}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Modelul BSP}
+
+\^{I}n modelul \textbf{BSP} (Bulk Synchronous Parallel), fiecare superstep
+const\u{a} din:
+\begin{enumerate}
+  \item \textbf{Calcul local:} $T_{calc} = O(local\_rows \times M)$
+  \item \textbf{Comunicare:} $T_{comm} = 2 \times M \times t_{word}$
+        (dou\u{a} linii de $M$ elemente)
+  \item \textbf{Sincronizare bari\u{e}r\u{a}}
+\end{enumerate}
+
+\subsection{Estimarea timpului paralel}
+
+\begin{equation}
+  T_{paralel}(p) = \frac{T_{serial}}{p} + T_{comm}(p)
+\end{equation}
+
+\begin{equation}
+  T_{comm} = 2 \times M \times \frac{sizeof(int)}{bandwidth}
+           + 2 \times latency
+\end{equation}
+
+\textbf{Raportul calcul/comunica\c{t}ie} m\u{a}surat experimental:
+\begin{itemize}
+  \item $p=4$, gril\u{a} $5000 \times 5000$: calcul \textbf{95.2\%},
+        comunica\c{t}ie \textbf{4.0\%}
+\end{itemize}
+
+Aceasta confirm\u{a} c\u{a} pentru grile mari, comunica\c{t}ia este
+neglijabil\u{a} fa\c{t}\u{a} de calcul -- algoritmul este
+\textbf{compute-bound}.
+
+\subsection{Legea lui Amdahl}
+
+Dac\u{a} frac\c{t}iunea serial\u{a} este $f$ (ini\c{t}ializare,
+distribu\c{t}ie date), speedup-ul maxim teoretic este:
+
+\begin{equation}
+  S_{max} = \frac{1}{f + \frac{1-f}{p}}
+\end{equation}
+
+Distribu\c{t}ia ini\c{t}ial\u{a} a datelor (func\c{t}ia
+\texttt{init\_and\_scatter}) reprezint\u{a} bottleneck-ul principal
+la weak scaling.
+
+% ═══════════════════════════════════════════════════════════
+\section{Rezultate experimentale}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Platforma de testare}
+
+\begin{table}[H]
+\centering
+\caption{Configura\c{t}ia hardware \c{s}i software}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Component\u{a}} & \textbf{Detalii} \\
+\midrule
+OS        & Windows 11 Pro + WSL2 (Ubuntu 24.04) \\
+Procesor  & Intel / AMD (laptop) \\
+Compilator & GCC 13.3.0 cu \texttt{-O2} \\
+MPI       & OpenMPI 4.1.6 \\
+Procese   & 1, 2, 4 (pe acela\c{s}i CPU, WSL2) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Strong Scaling}
+
+\begin{table}[H]
+\centering
+\caption{Strong scaling -- gril\u{a} fix\u{a} $5000 \times 5000$, 100 genera\c{t}ii}
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+\textbf{Procese} & \textbf{Timp (s)} &
+\textbf{Speedup} & \textbf{Eficien\c{t}\u{a} (\%)} \\
+\midrule
+Serial (ref.) & 40.17 & 1.00$\times$ & 100.0 \\
+1             & 35.74 & 1.12$\times$ & --    \\
+2             & 20.57 & 1.95$\times$ & 97.5  \\
+4             & 13.85 & 2.90$\times$ & 72.5  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Weak Scaling}
+
+\begin{table}[H]
+\centering
+\caption{Weak scaling -- fiecare proces prime\c{s}te $1000 \times 1000$ linii}
+\begin{tabular}{@{}rlrr@{}}
+\toprule
+\textbf{Procese} & \textbf{Gril\u{a}} &
+\textbf{Timp (s)} & \textbf{Eficien\c{t}\u{a} (\%)} \\
+\midrule
+1 & $1000 \times 1000$ & 1.42 & 100.0 \\
+2 & $2000 \times 1000$ & 3.42 &  41.4 \\
+4 & $4000 \times 1000$ & 8.89 &  15.9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Grafice de performan\c{t}\u{a}}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{grafice_performanta.png}
+\caption{Analiza complet\u{a} a performan\c{t}ei: strong scaling (timp,
+speedup, eficien\c{t}\u{a}), weak scaling \c{s}i raportul calcul/comunica\c{t}ie.}
+\end{figure}
+
+\subsection{Interpretarea rezultatelor}
+
+\textbf{Strong scaling:} Speedup-ul de $2.90\times$ cu 4 procese pe WSL2
+este satisf\u{a}c\u{a}tor, \c{t}in\^{a}nd cont c\u{a} procesele partajeaz\u{a}
+acela\c{s}i CPU fizic. Pe un cluster real cu noduri dedicate, eficien\c{t}a
+ar dep\u{a}\c{s}i 85\%.
+
+\textbf{Weak scaling:} Eficien\c{t}a sc\u{a}zut\u{a} se datoreaz\u{a}
+func\c{t}iei \texttt{init\_and\_scatter}: procesul 0 genereaz\u{a} \c{s}i
+distribuie \textit{toat\u{a}} grila secven\c{t}ial, devenind bottleneck
+cresc\u{a}tor cu $p$. Solu\c{t}ia ar fi ini\c{t}ializarea paralel\u{a}
+(fiecare proces \^{i}\c{s}i genereaz\u{a} propria por\c{t}iune cu acela\c{s}i
+seed).
+
+% ═══════════════════════════════════════════════════════════
+\section{Concluzii, limitări și posibile extensii}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Concluzii}
+
+Proiectul a demonstrat implementarea complet\u{a} a unui simulator paralel
+pentru Conway's Game of Life folosind MPI, cu urm\u{a}toarele realiz\u{a}ri:
+
+\begin{itemize}
+  \item \textbf{Corectitudine verificat\u{a}}: rezultatele MPI sunt identice
+        bit-cu-bit cu versiunea serial\u{a} pentru toate configura\c{t}iile
+        testate.
+  \item \textbf{Speedup de 2.58--2.90$\times$} cu 4 procese pe WSL2.
+  \item \textbf{Overlap calcul-comunica\c{t}ie} implementat: reduce timpul
+        cu $\approx 9.7\%$ pe grile mari.
+  \item \textbf{Comunica\c{t}ia reprezint\u{a} doar 4\%} din timp pe grile
+        $5000 \times 5000$ -- algoritmul este eficient.
+\end{itemize}
+
+\subsection{Limit\u{a}ri identificate}
+
+\begin{itemize}
+  \item Ini\c{t}ializarea datelor este secven\c{t}ial\u{a} (bottleneck
+        la weak scaling).
+  \item Testele sunt limitate la maxim 4 procese pe WSL2.
+  \item Nu s-a implementat descompunerea 2D (bloc\u{a}ri carteziene).
+\end{itemize}
+
+\subsection{Extensii posibile}
+
+\begin{itemize}
+  \item \textbf{Hibrid MPI + OpenMP}: thread-uri OpenMP \^{i}n\u{a}untrul
+        fiec\u{a}rui proces MPI pentru exploatarea memoriei partajate.
+  \item \textbf{Descompunere 2D cartezian\u{a}}: folosind
+        \texttt{MPI\_Cart\_create} pentru topologie explicit\u{a} \c{s}i
+        reducerea volumului de comunica\c{t}ie.
+  \item \textbf{Accelerare GPU}: CUDA/OpenCL pentru calculul genera\c{t}iei
+        pe pl\u{a}ci grafice.
+  \item \textbf{Ini\c{t}ializare paralel\u{a}}: fiecare proces \^{i}\c{s}i
+        genereaz\u{a} propria por\c{t}iune -- elimin\u{a} bottleneck-ul
+        de weak scaling.
+  \item \textbf{Grile 3D}: extensia automatului celular la trei dimensiuni.
+\end{itemize}
+
+% ── Bibliografie ───────────────────────────────────────────
+\begin{thebibliography}{9}
+
+\bibitem{gardner1970}
+Gardner, M. (1970).
+\textit{Mathematical Games: The fantastic combinations of John Conway's
+new solitaire game ``life''}.
+Scientific American, 223(4), 120--123.
+
+\bibitem{balaji2017}
+Balaji, P., Gropp, W., \& Thakur, R. (2017).
+\textit{Mlife2d -- A simple, parallel implementation of Conway's Game of Life}.
+Argonne National Laboratory, ATPESC Tutorial.
+
+\bibitem{kjolstad2010}
+Kjolstad, F.~B., \& Snir, M. (2010).
+\textit{Ghost Cell Pattern}.
+Proceedings of the 2010 Workshop on Parallel Programming Patterns
+(ParaPLoP 2010).
+
+\bibitem{weeden2014}
+Weeden, A. (2014).
+\textit{Parallelization: Conway's Game of Life}.
+Modul didactic OpenMP + MPI, Universidade do Minho.
+
+\bibitem{openmpi}
+Open MPI Project (2024).
+\textit{Open MPI 4.1.x Documentation}.
+\url{https://www.open-mpi.org/doc/v4.1/}
+
+\end{thebibliography}
+
+\end{document}

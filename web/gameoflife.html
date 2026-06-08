@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conway's Game of Life — Simulator MPI</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;500;700&display=swap');
+  :root {
+    --bg:#050a0e;--panel:#0a1520;--border:#0d3a4a;--accent:#00d4ff;
+    --accent2:#00ff88;--accent3:#ff6b35;--dead:#060e14;--alive:#00d4ff;
+    --text:#c8e8f0;--dim:#3a6070;
+  }
+  * { margin:0;padding:0;box-sizing:border-box; }
+  body { background:var(--bg);color:var(--text);font-family:'Rajdhani',sans-serif;min-height:100vh;overflow-x:hidden; }
+  body::before { content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,212,255,0.015) 2px,rgba(0,212,255,0.015) 4px);pointer-events:none;z-index:1000; }
+  header { padding:18px 32px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:linear-gradient(90deg,#050a0e,#0a1a28,#050a0e); }
+  .logo { font-family:'Share Tech Mono',monospace;font-size:1.1rem;color:var(--accent);text-shadow:0 0 20px rgba(0,212,255,0.6);letter-spacing:2px; }
+  .logo span { color:var(--accent2); }
+  .subtitle { font-size:0.8rem;color:var(--dim);letter-spacing:3px;text-transform:uppercase;font-weight:300; }
+  .badge { font-family:'Share Tech Mono',monospace;font-size:0.7rem;color:var(--accent3);border:1px solid var(--accent3);padding:4px 10px;border-radius:2px;text-shadow:0 0 10px rgba(255,107,53,0.5);animation:pulse-badge 2s ease-in-out infinite; }
+  @keyframes pulse-badge { 0%,100%{opacity:1;}50%{opacity:0.5;} }
+  .main { display:grid;grid-template-columns:280px 1fr;gap:0;height:calc(100vh - 65px); }
+  .controls { background:var(--panel);border-right:1px solid var(--border);padding:24px 20px;display:flex;flex-direction:column;gap:20px;overflow-y:auto; }
+  .section-title { font-family:'Share Tech Mono',monospace;font-size:0.65rem;color:var(--accent);letter-spacing:4px;text-transform:uppercase;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:4px; }
+  .param-group { display:flex;flex-direction:column;gap:10px; }
+  .param { display:flex;flex-direction:column;gap:4px; }
+  .param label { font-size:0.75rem;color:var(--dim);letter-spacing:1px;text-transform:uppercase; }
+  .param input[type=range] { -webkit-appearance:none;background:var(--border);height:3px;border-radius:2px;outline:none;cursor:pointer; }
+  .param input[type=range]::-webkit-slider-thumb { -webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--accent);cursor:pointer;box-shadow:0 0 8px rgba(0,212,255,0.6); }
+  .param-val { font-family:'Share Tech Mono',monospace;font-size:0.9rem;color:var(--accent2);text-align:right; }
+  .btn-group { display:flex;flex-direction:column;gap:8px; }
+  .btn { font-family:'Rajdhani',sans-serif;font-size:0.85rem;font-weight:700;letter-spacing:2px;text-transform:uppercase;border:none;cursor:pointer;padding:11px 16px;border-radius:3px;transition:all 0.2s;position:relative;overflow:hidden; }
+  .btn::before { content:'';position:absolute;inset:0;background:rgba(255,255,255,0.05);transform:translateX(-100%);transition:transform 0.3s; }
+  .btn:hover::before { transform:translateX(0); }
+  .btn-compile { background:transparent;border:1px solid var(--accent);color:var(--accent); }
+  .btn-compile:hover { background:rgba(0,212,255,0.1);box-shadow:0 0 15px rgba(0,212,255,0.2); }
+  .btn-start { background:linear-gradient(135deg,#00703a,#00d47a);color:#001a0d; }
+  .btn-start:hover { filter:brightness(1.2);box-shadow:0 0 20px rgba(0,212,255,0.3); }
+  .btn-start:disabled { opacity:0.4;cursor:not-allowed;filter:none; }
+  .btn-stop { background:transparent;border:1px solid var(--accent3);color:var(--accent3); }
+  .btn-stop:hover { background:rgba(255,107,53,0.1); }
+  .btn-stop:disabled { opacity:0.3;cursor:not-allowed; }
+  .stats-grid { display:grid;grid-template-columns:1fr 1fr;gap:8px; }
+  .stat-card { background:rgba(0,212,255,0.04);border:1px solid var(--border);border-radius:4px;padding:10px;text-align:center; }
+  .stat-val { font-family:'Share Tech Mono',monospace;font-size:1.3rem;color:var(--accent);text-shadow:0 0 12px rgba(0,212,255,0.4); }
+  .stat-label { font-size:0.65rem;color:var(--dim);letter-spacing:2px;text-transform:uppercase;margin-top:2px; }
+  .progress-wrap { background:var(--border);height:4px;border-radius:2px;overflow:hidden; }
+  .progress-bar { height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));width:0%;transition:width 0.3s ease;box-shadow:0 0 10px rgba(0,212,255,0.5); }
+  .log { font-family:'Share Tech Mono',monospace;font-size:0.68rem;color:var(--dim);background:rgba(0,0,0,0.3);border:1px solid var(--border);border-radius:3px;padding:10px;height:120px;overflow-y:auto;line-height:1.6; }
+  .log .ok { color:var(--accent2); }
+  .log .err { color:#ff4455; }
+  .log .info { color:var(--accent); }
+  .canvas-zone { display:flex;flex-direction:column;background:var(--bg);position:relative; }
+  .canvas-header { padding:12px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:16px;font-family:'Share Tech Mono',monospace;font-size:0.72rem;color:var(--dim);background:rgba(0,10,20,0.5); }
+  .status-dot { width:8px;height:8px;border-radius:50%;background:var(--dim);transition:background 0.3s; }
+  .status-dot.running { background:var(--accent2);box-shadow:0 0 10px rgba(0,255,136,0.8);animation:blink 1s ease-in-out infinite; }
+  .status-dot.done { background:var(--accent3);box-shadow:none;animation:none; }
+  @keyframes blink { 0%,100%{opacity:1;}50%{opacity:0.3;} }
+  #canvas-wrap { flex:1;display:flex;align-items:center;justify-content:center;padding:20px;overflow:hidden; }
+  canvas { image-rendering:pixelated;border:1px solid var(--border);box-shadow:0 0 40px rgba(0,212,255,0.08),0 0 80px rgba(0,0,0,0.5);max-width:100%;max-height:100%; }
+  .overlay { position:absolute;inset:65px 0 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(5,10,14,0.85);font-family:'Share Tech Mono',monospace;z-index:10; }
+  .overlay.hidden { display:none; }
+  .overlay-icon { font-size:3rem;margin-bottom:16px;opacity:0.4; }
+  .overlay-text { color:var(--dim);font-size:0.85rem;letter-spacing:2px; }
+  ::-webkit-scrollbar { width:4px; }
+  ::-webkit-scrollbar-track { background:var(--bg); }
+  ::-webkit-scrollbar-thumb { background:var(--border);border-radius:2px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="logo">Conway's <span>Game of Life</span></div>
+    <div class="subtitle">Simulator MPI · Suceava 2025</div>
+  </div>
+  <div class="badge">MPI LIVE</div>
+</header>
+<div class="main">
+  <div class="controls">
+    <div>
+      <div class="section-title">Configurare MPI</div>
+      <div class="param-group">
+        <div class="param">
+          <label>Procese MPI</label>
+          <input type="range" id="rProcesses" min="1" max="4" value="2" oninput="document.getElementById('vProcesses').textContent=this.value">
+          <div class="param-val" id="vProcesses">2</div>
+        </div>
+        <div class="param">
+          <label>Generații</label>
+          <input type="range" id="rGenerations" min="10" max="200" value="50" oninput="document.getElementById('vGenerations').textContent=this.value">
+          <div class="param-val" id="vGenerations">50</div>
+        </div>
+        <div class="param">
+          <label>Seed aleator</label>
+          <input type="range" id="rSeed" min="1" max="999" value="42" oninput="document.getElementById('vSeed').textContent=this.value">
+          <div class="param-val" id="vSeed">42</div>
+        </div>
+        <div class="param">
+          <label>Viteză (delay ms)</label>
+          <input type="range" id="rDelay" min="0" max="500" value="150" oninput="document.getElementById('vDelay').textContent=this.value+'ms'">
+          <div class="param-val" id="vDelay">150ms</div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="section-title">Acțiuni</div>
+      <div class="btn-group">
+        <button class="btn btn-compile" onclick="doCompile()">⚙ Compilează MPI</button>
+        <button class="btn btn-start" id="btnStart" onclick="doStart()">▶ Pornește Simularea</button>
+        <button class="btn btn-stop" id="btnStop" onclick="doStop()" disabled>■ Oprește</button>
+      </div>
+    </div>
+    <div>
+      <div class="section-title">Status Live</div>
+      <div class="stats-grid">
+        <div class="stat-card"><div class="stat-val" id="statGen">0</div><div class="stat-label">Generație</div></div>
+        <div class="stat-card"><div class="stat-val" id="statAlive">—</div><div class="stat-label">Celule vii</div></div>
+        <div class="stat-card"><div class="stat-val" id="statProc">—</div><div class="stat-label">Procese</div></div>
+        <div class="stat-card"><div class="stat-val" id="statFps">—</div><div class="stat-label">Gen/sec</div></div>
+      </div>
+      <div style="margin-top:10px">
+        <div class="progress-wrap"><div class="progress-bar" id="progressBar"></div></div>
+      </div>
+    </div>
+    <div>
+      <div class="section-title">Log</div>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+  <div class="canvas-zone">
+    <div class="canvas-header">
+      <div class="status-dot" id="statusDot"></div>
+      <span id="statusText">Așteptare simulare MPI...</span>
+    </div>
+    <div id="canvas-wrap"><canvas id="canvas"></canvas></div>
+    <div class="overlay" id="overlay">
+      <div class="overlay-icon">⬡</div>
+      <div class="overlay-text">Compilează și pornește simularea MPI</div>
+    </div>
+  </div>
+</div>
+<script>
+const canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d');
+const overlay=document.getElementById('overlay');
+let maxGen=50,numProc=2,evtSource=null,lastGenTime=null,lastGenNum=0,fpsSmooth=0;
+
+function log(msg,cls=''){
+  const el=document.getElementById('log');
+  const line=document.createElement('div');
+  if(cls)line.className=cls;
+  line.textContent='> '+msg;
+  el.appendChild(line);
+  el.scrollTop=el.scrollHeight;
+}
+
+async function doCompile(){
+  log('Compilare mpicc...','info');
+  try{
+    const r=await fetch('/api/compile',{method:'POST'});
+    const d=await r.json();
+    if(d.ok){log(d.message,'ok');}
+    else{log('EROARE: '+d.error,'err');}
+  }catch(e){log('Serverul Flask nu raspunde!','err');}
+}
+
+async function doStart(){
+  maxGen=parseInt(document.getElementById('rGenerations').value);
+  numProc=parseInt(document.getElementById('rProcesses').value);
+  const seed=parseInt(document.getElementById('rSeed').value);
+  const delay=parseInt(document.getElementById('rDelay').value);
+  log('Pornire: '+numProc+' procese, '+maxGen+' gen, seed='+seed,'info');
+  try{
+    const r=await fetch('/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({processes:numProc,generations:maxGen,seed:seed,delay_ms:delay})});
+    const d=await r.json();
+    if(!d.ok){log('EROARE: '+d.error,'err');return;}
+    log(d.message,'ok');
+  }catch(e){log('Serverul Flask nu raspunde!','err');return;}
+  document.getElementById('statProc').textContent=numProc;
+  document.getElementById('btnStart').disabled=true;
+  document.getElementById('btnStop').disabled=false;
+  overlay.classList.add('hidden');
+  setDot('running');
+  startSSE();
+}
+
+async function doStop(){
+  await fetch('/api/stop',{method:'POST'});
+  stopSSE();
+  setDot('');
+  document.getElementById('btnStart').disabled=false;
+  document.getElementById('btnStop').disabled=true;
+  document.getElementById('statusText').textContent='Oprit de utilizator';
+  log('Simulare oprita.','err');
+}
+
+function startSSE(){
+  if(evtSource)evtSource.close();
+  evtSource=new EventSource('/api/stream');
+  evtSource.onmessage=(e)=>{
+    const d=JSON.parse(e.data);
+    if(d.waiting)return;
+    updateUI(d);
+    drawGrid(d);
+    if(d.done)onDone();
+  };
+  evtSource.onerror=()=>log('Stream intrerupt.','err');
+}
+
+function stopSSE(){if(evtSource){evtSource.close();evtSource=null;}}
+
+function updateUI(d){
+  document.getElementById('statGen').textContent=d.gen;
+  document.getElementById('statAlive').textContent=fmtNum(d.alive);
+  document.getElementById('statusText').textContent='Generatia '+d.gen+' / '+maxGen+' — '+d.alive+' celule vii';
+  const pct=maxGen>0?(d.gen/maxGen*100):0;
+  document.getElementById('progressBar').style.width=pct+'%';
+  const now=Date.now();
+  if(lastGenTime&&d.gen!==lastGenNum){
+    const dt=(now-lastGenTime)/1000;
+    const fps=(d.gen-lastGenNum)/dt;
+    fpsSmooth=fpsSmooth*0.7+fps*0.3;
+    document.getElementById('statFps').textContent=fpsSmooth.toFixed(1);
+  }
+  if(d.gen!==lastGenNum){lastGenTime=now;lastGenNum=d.gen;}
+}
+
+function onDone(){
+  stopSSE();setDot('done');
+  document.getElementById('btnStart').disabled=false;
+  document.getElementById('btnStop').disabled=true;
+  document.getElementById('statusText').textContent='✓ Simulare completa!';
+  log('Simulare finalizata!','ok');
+}
+
+function drawGrid(d){
+  const rows=d.rows,cols=d.cols,cells=d.cells;
+  const wrap=document.getElementById('canvas-wrap');
+  const maxW=wrap.clientWidth-40,maxH=wrap.clientHeight-40;
+  const cellSz=Math.max(1,Math.min(Math.floor(maxW/cols),Math.floor(maxH/rows)));
+  canvas.width=cols*cellSz;
+  canvas.height=rows*cellSz;
+  ctx.fillStyle='#060e14';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  if(cellSz>=3){
+    for(let r=0;r<rows;r++){
+      for(let c=0;c<cols;c++){
+        if(cells[r*cols+c]){
+          const x=c*cellSz,y=r*cellSz,pad=cellSz>4?1:0;
+          const grad=ctx.createRadialGradient(x+cellSz/2,y+cellSz/2,0,x+cellSz/2,y+cellSz/2,cellSz);
+          grad.addColorStop(0,'#00ffff');
+          grad.addColorStop(1,'#0077aa');
+          ctx.fillStyle=grad;
+          ctx.fillRect(x+pad,y+pad,cellSz-pad*2,cellSz-pad*2);
+        }
+      }
+    }
+  }else{
+    const img=ctx.createImageData(canvas.width,canvas.height);
+    const data=img.data;
+    for(let r=0;r<rows;r++){
+      for(let c=0;c<cols;c++){
+        if(cells[r*cols+c]){
+          const px=(r*cols+c)*4;
+          data[px]=0;data[px+1]=180;data[px+2]=220;data[px+3]=255;
+        }
+      }
+    }
+    ctx.putImageData(img,0,0);
+  }
+}
+
+function setDot(state){
+  const dot=document.getElementById('statusDot');
+  dot.className='status-dot'+(state?' '+state:'');
+}
+
+function fmtNum(n){
+  if(!n&&n!==0)return'—';
+  return n.toLocaleString('ro-RO');
+}
+
+log('Interfata initiata. Apasa Compileaza MPI pentru inceput.','info');
+</script>
+</body>
+</html>

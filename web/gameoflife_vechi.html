@@ -1,0 +1,1108 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conway's Game of Life — Simulator MPI Vizualizator</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        #050a0e;
+    --bg2:       #0b1318;
+    --bg3:       #0f1c24;
+    --panel:     #091218;
+    --border:    #1a3040;
+    --cell-dead: #060d12;
+    --cell-live: #00e5ff;
+    --cell-glow: #00aacc;
+    --accent:    #00e5ff;
+    --accent2:   #ff6b35;
+    --accent3:   #7fff6b;
+    --text:      #c8dde8;
+    --text-dim:  #4a7080;
+    --text-hi:   #e8f4f8;
+    --red:       #ff3d5a;
+    --green:     #3dff8a;
+    --yellow:    #ffd93d;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Barlow Condensed', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ── SCANLINE OVERLAY ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 1000;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    flex-shrink: 0;
+  }
+
+  .logo {
+    display: flex; align-items: center; gap: 12px;
+  }
+
+  .logo-icon {
+    width: 32px; height: 32px;
+    display: grid; grid-template-columns: repeat(3,1fr); gap: 2px;
+  }
+  .logo-icon span {
+    border-radius: 1px;
+    background: var(--cell-dead);
+    border: 1px solid var(--border);
+    transition: background 0.3s;
+  }
+  .logo-icon span.on { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+
+  .logo-text {
+    line-height: 1;
+  }
+  .logo-text h1 {
+    font-size: 18px; font-weight: 700; letter-spacing: 2px;
+    color: var(--text-hi); text-transform: uppercase;
+  }
+  .logo-text p {
+    font-size: 11px; color: var(--text-dim); letter-spacing: 3px;
+    font-family: 'Share Tech Mono', monospace;
+    text-transform: uppercase;
+  }
+
+  .header-stats {
+    display: flex; gap: 24px; align-items: center;
+  }
+  .hstat {
+    text-align: center; line-height: 1.2;
+  }
+  .hstat-val {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 20px; color: var(--accent); font-weight: 400;
+    letter-spacing: 1px;
+  }
+  .hstat-lbl {
+    font-size: 9px; color: var(--text-dim); letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+
+  .header-badge {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px; color: var(--text-dim);
+    border: 1px solid var(--border);
+    padding: 4px 10px; border-radius: 2px;
+    letter-spacing: 1px;
+  }
+
+  /* ── MAIN LAYOUT ── */
+  .main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  /* ── LEFT PANEL ── */
+  .left-panel {
+    width: 220px;
+    flex-shrink: 0;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding-bottom: 12px;
+  }
+
+  .panel-section {
+    padding: 14px 16px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .panel-section:last-child { border-bottom: none; }
+
+  .section-title {
+    font-size: 9px; letter-spacing: 3px; color: var(--text-dim);
+    text-transform: uppercase; margin-bottom: 10px;
+    font-family: 'Share Tech Mono', monospace;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .section-title::before {
+    content: '▸'; color: var(--accent); font-size: 8px;
+  }
+
+  /* ── CONTROL BUTTONS ── */
+  .btn {
+    width: 100%;
+    padding: 9px 12px;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 13px; font-weight: 600;
+    letter-spacing: 1.5px; text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 6px;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.primary {
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: inset 0 0 20px rgba(0,229,255,0.04);
+  }
+  .btn.primary:hover, .btn.primary.active {
+    background: rgba(0,229,255,0.12);
+    box-shadow: inset 0 0 30px rgba(0,229,255,0.1), 0 0 12px rgba(0,229,255,0.2);
+  }
+  .btn.danger { border-color: var(--red); color: var(--red); }
+  .btn.danger:hover { background: rgba(255,61,90,0.1); }
+  .btn.success { border-color: var(--green); color: var(--green); }
+  .btn.success:hover { background: rgba(61,255,138,0.1); }
+
+  .btn-icon { font-size: 14px; }
+
+  /* ── SLIDER ── */
+  .control-row {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .control-label {
+    font-size: 11px; color: var(--text-dim); letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .control-value {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px; color: var(--accent);
+  }
+
+  input[type=range] {
+    width: 100%;
+    -webkit-appearance: none;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+    margin: 4px 0 10px;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  /* ── PATTERNS ── */
+  .pattern-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+  }
+  .pattern-btn {
+    padding: 7px 6px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 11px; font-weight: 600;
+    letter-spacing: 1px; text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-align: center;
+  }
+  .pattern-btn:hover { border-color: var(--accent2); color: var(--accent2); }
+
+  /* ── PROCESS INDICATORS ── */
+  .proc-row {
+    display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px;
+  }
+  .proc-chip {
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    background: var(--bg3);
+    color: var(--text-dim);
+    transition: all 0.2s;
+  }
+  .proc-chip.active {
+    border-color: var(--accent2);
+    color: var(--accent2);
+    background: rgba(255,107,53,0.08);
+    box-shadow: 0 0 6px rgba(255,107,53,0.2);
+  }
+
+  .band-container {
+    display: flex; gap: 3px; margin-top: 6px;
+  }
+  .band {
+    flex: 1; height: 28px; border-radius: 2px;
+    border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px; color: var(--text-dim);
+    background: var(--bg3);
+    transition: all 0.3s;
+  }
+  .band.p0 { --c: #ff6b35; }
+  .band.p1 { --c: #00e5ff; }
+  .band.p2 { --c: #7fff6b; }
+  .band.p3 { --c: #ffd93d; }
+  .band.active {
+    background: rgba(var(--c, 255,107,53), 0.12);
+    border-color: var(--c, var(--accent));
+    color: var(--c, var(--accent));
+  }
+  .band.p0.active { border-color: #ff6b35; color: #ff6b35; background: rgba(255,107,53,0.12); }
+  .band.p1.active { border-color: #00e5ff; color: #00e5ff; background: rgba(0,229,255,0.12); }
+  .band.p2.active { border-color: #7fff6b; color: #7fff6b; background: rgba(127,255,107,0.12); }
+  .band.p3.active { border-color: #ffd93d; color: #ffd93d; background: rgba(255,217,61,0.12); }
+
+  /* ── METRICS ── */
+  .metric-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 5px 0;
+    border-bottom: 1px solid rgba(26,48,64,0.5);
+  }
+  .metric-row:last-child { border-bottom: none; }
+  .metric-key {
+    font-size: 10px; color: var(--text-dim); letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .metric-val {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px; color: var(--text);
+  }
+  .metric-val.green { color: var(--green); }
+  .metric-val.yellow { color: var(--yellow); }
+  .metric-val.red { color: var(--red); }
+
+  /* ── CANVAS AREA ── */
+  .canvas-area {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse at center, rgba(0,229,255,0.03) 0%, transparent 70%),
+      var(--bg);
+  }
+
+  .canvas-wrap {
+    position: relative;
+    box-shadow:
+      0 0 0 1px var(--border),
+      0 0 40px rgba(0,229,255,0.05),
+      0 0 80px rgba(0,229,255,0.02);
+  }
+
+  #gameCanvas {
+    display: block;
+    cursor: crosshair;
+    image-rendering: pixelated;
+  }
+
+  /* Process band overlay on canvas */
+  .canvas-bands {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    pointer-events: none;
+    display: flex; flex-direction: column;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .canvas-bands.visible { opacity: 1; }
+  .canvas-band-stripe {
+    flex: 1;
+    border-bottom: 1px dashed rgba(255,255,255,0.05);
+  }
+  .canvas-band-stripe:last-child { border-bottom: none; }
+  .canvas-band-label {
+    position: absolute;
+    right: 8px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    font-weight: bold;
+    text-shadow: 0 0 4px currentColor;
+    pointer-events: none;
+    opacity: 0.7;
+  }
+
+  /* ── RIGHT PANEL ── */
+  .right-panel {
+    width: 180px;
+    flex-shrink: 0;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding-bottom: 12px;
+  }
+
+  /* ── LOG ── */
+  .log-area {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    line-height: 1.7;
+    color: var(--text-dim);
+    padding: 8px 0;
+  }
+  .log-line { padding: 1px 0; }
+  .log-line.info { color: var(--accent); }
+  .log-line.warn { color: var(--yellow); }
+  .log-line.ok   { color: var(--green); }
+  .log-line.err  { color: var(--red); }
+
+  /* ── BOTTOM STATUS ── */
+  .statusbar {
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    padding: 5px 16px;
+    display: flex; align-items: center; gap: 20px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px; color: var(--text-dim);
+    letter-spacing: 1px;
+    flex-shrink: 0;
+  }
+  .status-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 6px var(--green);
+    animation: pulse-dot 2s infinite;
+  }
+  .status-dot.stopped { background: var(--text-dim); box-shadow: none; animation: none; }
+  @keyframes pulse-dot {
+    0%,100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+  .statusbar-sep { color: var(--border); }
+
+  /* ── TOOLTIP ── */
+  .tooltip {
+    position: fixed;
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    padding: 4px 8px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px; color: var(--text);
+    pointer-events: none;
+    z-index: 999;
+    display: none;
+  }
+
+  /* ── TOGGLE BANDS ── */
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .toggle {
+    width: 32px; height: 16px;
+    background: var(--border);
+    border-radius: 8px;
+    position: relative;
+    cursor: pointer;
+    transition: background 0.2s;
+    border: 1px solid var(--border);
+  }
+  .toggle.on { background: rgba(0,229,255,0.2); border-color: var(--accent); }
+  .toggle::after {
+    content: '';
+    position: absolute; top: 2px; left: 2px;
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--text-dim);
+    transition: all 0.2s;
+  }
+  .toggle.on::after { left: 18px; background: var(--accent); }
+
+  /* ── SELECT ── */
+  select {
+    width: 100%;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 7px 10px;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 13px;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    outline: none;
+  }
+  select:focus { border-color: var(--accent); }
+  select option { background: var(--bg2); }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <div class="logo-icon" id="logoIcon">
+      <span></span><span class="on"></span><span></span>
+      <span></span><span></span><span class="on"></span>
+      <span class="on"></span><span></span><span></span>
+    </div>
+    <div class="logo-text">
+      <h1>Game of Life</h1>
+      <p>MPI Parallel Simulator — WSL2 / OpenMPI 4.1.6</p>
+    </div>
+  </div>
+  <div class="header-stats">
+    <div class="hstat">
+      <div class="hstat-val" id="genDisplay">0</div>
+      <div class="hstat-lbl">Generație</div>
+    </div>
+    <div class="hstat">
+      <div class="hstat-val" id="aliveDisplay">0</div>
+      <div class="hstat-lbl">Celule vii</div>
+    </div>
+    <div class="hstat">
+      <div class="hstat-val" id="densDisplay">0%</div>
+      <div class="hstat-lbl">Densitate</div>
+    </div>
+    <div class="hstat">
+      <div class="hstat-val" id="fpsDisplay">0</div>
+      <div class="hstat-lbl">Gen/s</div>
+    </div>
+  </div>
+  <div class="header-badge">Cozmici Narcisa Lăcrămioara · APA 2024–2025</div>
+</header>
+
+<!-- MAIN -->
+<div class="main">
+
+  <!-- LEFT PANEL -->
+  <div class="left-panel">
+
+    <div class="panel-section">
+      <div class="section-title">Control</div>
+      <button class="btn primary" id="btnPlay" onclick="togglePlay()">
+        <span class="btn-icon">▶</span> Start
+      </button>
+      <button class="btn" onclick="stepOnce()">
+        <span class="btn-icon">⏭</span> Pas singur
+      </button>
+      <button class="btn danger" onclick="clearGrid()">
+        <span class="btn-icon">✕</span> Golire
+      </button>
+      <button class="btn success" onclick="randomize()">
+        <span class="btn-icon">◈</span> Random
+      </button>
+    </div>
+
+    <div class="panel-section">
+      <div class="section-title">Viteză</div>
+      <div class="control-row">
+        <span class="control-label">Interval</span>
+        <span class="control-value" id="speedLabel">100ms</span>
+      </div>
+      <input type="range" id="speedSlider" min="1" max="200" value="100"
+             oninput="updateSpeed(this.value)">
+      <div class="control-row">
+        <span class="control-label">Zoom</span>
+        <span class="control-value" id="zoomLabel">8px</span>
+      </div>
+      <input type="range" id="zoomSlider" min="3" max="20" value="8"
+             oninput="updateZoom(this.value)">
+    </div>
+
+    <div class="panel-section">
+      <div class="section-title">Pattern-uri clasice</div>
+      <div class="pattern-grid">
+        <button class="pattern-btn" onclick="loadPattern('glider')">Glider</button>
+        <button class="pattern-btn" onclick="loadPattern('blinker')">Blinker</button>
+        <button class="pattern-btn" onclick="loadPattern('block')">Block</button>
+        <button class="pattern-btn" onclick="loadPattern('beehive')">Beehive</button>
+        <button class="pattern-btn" onclick="loadPattern('pulsar')">Pulsar</button>
+        <button class="pattern-btn" onclick="loadPattern('gun')">Gosper Gun</button>
+        <button class="pattern-btn" onclick="loadPattern('lwss')">LWSS</button>
+        <button class="pattern-btn" onclick="loadPattern('rpent')">R-Pent.</button>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="section-title">Grilă</div>
+      <div class="control-row">
+        <span class="control-label">Dimensiune</span>
+      </div>
+      <select id="gridSize" onchange="changeGridSize(this.value)">
+        <option value="50">50 × 50</option>
+        <option value="80" selected>80 × 80</option>
+        <option value="100">100 × 100</option>
+        <option value="150">150 × 150</option>
+        <option value="200">200 × 200</option>
+      </select>
+      <div class="toggle-row">
+        <span class="control-label">Arată benzi MPI</span>
+        <div class="toggle" id="bandToggle" onclick="toggleBands()"></div>
+      </div>
+      <div class="control-row">
+        <span class="control-label">Procese MPI</span>
+        <span class="control-value" id="procCount">4</span>
+      </div>
+      <input type="range" id="procSlider" min="1" max="4" value="4" step="1"
+             oninput="updateProcs(this.value)">
+    </div>
+
+  </div>
+
+  <!-- CANVAS AREA -->
+  <div class="canvas-area" id="canvasArea">
+    <div class="canvas-wrap" id="canvasWrap">
+      <canvas id="gameCanvas"></canvas>
+      <div class="canvas-bands" id="canvasBands"></div>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div class="right-panel">
+
+    <div class="panel-section">
+      <div class="section-title">Procese MPI</div>
+      <div class="proc-row" id="procChips"></div>
+      <div class="band-container" id="bandContainer"></div>
+    </div>
+
+    <div class="panel-section">
+      <div class="section-title">Metrici</div>
+      <div class="metric-row">
+        <span class="metric-key">Generație</span>
+        <span class="metric-val" id="mGen">0</span>
+      </div>
+      <div class="metric-row">
+        <span class="metric-key">Vii</span>
+        <span class="metric-val green" id="mAlive">0</span>
+      </div>
+      <div class="metric-row">
+        <span class="metric-key">Moarte</span>
+        <span class="metric-val" id="mDead">0</span>
+      </div>
+      <div class="metric-row">
+        <span class="metric-key">Δ Gen</span>
+        <span class="metric-val" id="mDelta">+0</span>
+      </div>
+      <div class="metric-row">
+        <span class="metric-key">Max vii</span>
+        <span class="metric-val yellow" id="mMax">0</span>
+      </div>
+      <div class="metric-row">
+        <span class="metric-key">Speedup</span>
+        <span class="metric-val green" id="mSpeedup">1.00×</span>
+      </div>
+      <div class="metric-row">
+        <span class="metric-key">Eficiență</span>
+        <span class="metric-val" id="mEff">100%</span>
+      </div>
+    </div>
+
+    <div class="panel-section" style="flex:1; overflow:hidden; display:flex; flex-direction:column;">
+      <div class="section-title">Log MPI</div>
+      <div class="log-area" id="logArea" style="overflow-y:auto; flex:1; max-height:200px;">
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- STATUS BAR -->
+<div class="statusbar">
+  <div class="status-dot stopped" id="statusDot"></div>
+  <span id="statusText">OPRIT</span>
+  <span class="statusbar-sep">|</span>
+  <span>Grilă: <span id="sbGrid">80×80</span></span>
+  <span class="statusbar-sep">|</span>
+  <span>Procese: <span id="sbProcs">4</span></span>
+  <span class="statusbar-sep">|</span>
+  <span>Topologie: <span style="color:var(--accent)">TOROIDAL 1D</span></span>
+  <span class="statusbar-sep">|</span>
+  <span>Halo Exchange: <span style="color:var(--green)">NON-BLOCKING</span></span>
+  <span class="statusbar-sep">|</span>
+  <span style="margin-left:auto">WSL2 · Ubuntu 24.04 · OpenMPI 4.1.6</span>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+'use strict';
+
+// ── STATE ────────────────────────────────────────────────────────────────────
+let ROWS = 80, COLS = 80;
+let CELL = 8;
+let grid, nextGrid;
+let running = false;
+let generation = 0;
+let intervalId = null;
+let intervalMs = 100;
+let numProcs = 4;
+let showBands = false;
+let prevAlive = 0, maxAlive = 0;
+let lastFrameTime = performance.now();
+let frameCount = 0;
+let fps = 0;
+
+// Speedup table from referat (interpolated)
+const SPEEDUP_TABLE = { 1: 1.12, 2: 1.95, 3: 2.52, 4: 2.90 };
+const EFF_TABLE    = { 1: 100, 2: 97.5, 3: 84, 4: 72.5 };
+
+// Process colors
+const PROC_COLORS = ['#ff6b35','#00e5ff','#7fff6b','#ffd93d'];
+
+// ── CANVAS ───────────────────────────────────────────────────────────────────
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+function initCanvas() {
+  canvas.width  = COLS * CELL;
+  canvas.height = ROWS * CELL;
+  updateBandOverlay();
+}
+
+// ── GRID ─────────────────────────────────────────────────────────────────────
+function createGrid() {
+  return new Uint8Array(ROWS * COLS);
+}
+
+function initGrids() {
+  grid     = createGrid();
+  nextGrid = createGrid();
+}
+
+function get(g, r, c) {
+  r = (r + ROWS) % ROWS;
+  c = (c + COLS) % COLS;
+  return g[r * COLS + c];
+}
+
+function set(g, r, c, v) {
+  g[r * COLS + c] = v;
+}
+
+function countNeighbors(g, r, c) {
+  let n = 0;
+  for (let dr = -1; dr <= 1; dr++)
+    for (let dc = -1; dc <= 1; dc++)
+      if (dr !== 0 || dc !== 0)
+        n += get(g, r+dr, c+dc);
+  return n;
+}
+
+// ── STEP ─────────────────────────────────────────────────────────────────────
+function step() {
+  const t0 = performance.now();
+  let alive = 0;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const n = countNeighbors(grid, r, c);
+      const cur = get(grid, r, c);
+      let next;
+      if (cur === 1)
+        next = (n === 2 || n === 3) ? 1 : 0;
+      else
+        next = (n === 3) ? 1 : 0;
+      set(nextGrid, r, c, next);
+      alive += next;
+    }
+  }
+  // swap
+  [grid, nextGrid] = [nextGrid, grid];
+  generation++;
+
+  const delta = alive - prevAlive;
+  prevAlive = alive;
+  if (alive > maxAlive) maxAlive = alive;
+
+  updateMetrics(alive, delta);
+  draw();
+  updateFPS(t0);
+}
+
+// ── DRAW ─────────────────────────────────────────────────────────────────────
+function draw() {
+  const total = ROWS * COLS;
+  // Background
+  ctx.fillStyle = '#060d12';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Grid lines (subtle)
+  if (CELL >= 6) {
+    ctx.strokeStyle = 'rgba(26,48,64,0.4)';
+    ctx.lineWidth = 0.5;
+    for (let r = 0; r <= ROWS; r++) {
+      ctx.beginPath();
+      ctx.moveTo(0, r * CELL);
+      ctx.lineTo(canvas.width, r * CELL);
+      ctx.stroke();
+    }
+    for (let c = 0; c <= COLS; c++) {
+      ctx.beginPath();
+      ctx.moveTo(c * CELL, 0);
+      ctx.lineTo(c * CELL, canvas.height);
+      ctx.stroke();
+    }
+  }
+
+  // Process band lines
+  if (showBands && numProcs > 1) {
+    const rowsPerProc = Math.floor(ROWS / numProcs);
+    for (let p = 1; p < numProcs; p++) {
+      const y = p * rowsPerProc * CELL;
+      ctx.strokeStyle = PROC_COLORS[p % PROC_COLORS.length];
+      ctx.globalAlpha = 0.3;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(canvas.width, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // Cells
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (get(grid, r, c)) {
+        const proc = showBands ? Math.floor(r / Math.floor(ROWS / numProcs)) : -1;
+        const color = proc >= 0 ? PROC_COLORS[Math.min(proc, PROC_COLORS.length-1)] : '#00e5ff';
+
+        ctx.fillStyle = color;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = CELL >= 6 ? 4 : 2;
+        ctx.fillRect(c * CELL + 1, r * CELL + 1, CELL - 1, CELL - 1);
+      }
+    }
+  }
+  ctx.shadowBlur = 0;
+}
+
+// ── FPS ──────────────────────────────────────────────────────────────────────
+function updateFPS(t0) {
+  frameCount++;
+  const now = performance.now();
+  if (now - lastFrameTime >= 1000) {
+    fps = frameCount;
+    frameCount = 0;
+    lastFrameTime = now;
+    document.getElementById('fpsDisplay').textContent = fps;
+  }
+}
+
+// ── METRICS ──────────────────────────────────────────────────────────────────
+function updateMetrics(alive, delta) {
+  const total = ROWS * COLS;
+  const density = ((alive / total) * 100).toFixed(1);
+  const speedup = SPEEDUP_TABLE[numProcs] || 1;
+  const eff = EFF_TABLE[numProcs] || 100;
+
+  document.getElementById('genDisplay').textContent  = generation;
+  document.getElementById('aliveDisplay').textContent = alive.toLocaleString();
+  document.getElementById('densDisplay').textContent  = density + '%';
+  document.getElementById('mGen').textContent   = generation;
+  document.getElementById('mAlive').textContent = alive.toLocaleString();
+  document.getElementById('mDead').textContent  = (total - alive).toLocaleString();
+  document.getElementById('mDelta').textContent = (delta >= 0 ? '+' : '') + delta;
+  document.getElementById('mMax').textContent   = maxAlive.toLocaleString();
+  document.getElementById('mSpeedup').textContent = speedup.toFixed(2) + '×';
+  document.getElementById('mEff').textContent   = eff.toFixed(1) + '%';
+
+  const effEl = document.getElementById('mEff');
+  effEl.className = 'metric-val' + (eff >= 90 ? ' green' : eff >= 70 ? ' yellow' : ' red');
+  const deltaEl = document.getElementById('mDelta');
+  deltaEl.style.color = delta > 0 ? 'var(--green)' : delta < 0 ? 'var(--red)' : 'var(--text)';
+}
+
+// ── PLAY/PAUSE ────────────────────────────────────────────────────────────────
+function togglePlay() {
+  running = !running;
+  const btn = document.getElementById('btnPlay');
+  const dot = document.getElementById('statusDot');
+  const stxt = document.getElementById('statusText');
+
+  if (running) {
+    btn.innerHTML = '<span class="btn-icon">⏸</span> Pause';
+    btn.classList.add('active');
+    dot.classList.remove('stopped');
+    stxt.textContent = 'RULEAZĂ';
+    intervalId = setInterval(step, intervalMs);
+    addLog('Simulare pornită', 'ok');
+    logMPIStart();
+  } else {
+    btn.innerHTML = '<span class="btn-icon">▶</span> Start';
+    btn.classList.remove('active');
+    dot.classList.add('stopped');
+    stxt.textContent = 'OPRIT';
+    clearInterval(intervalId);
+    addLog('Simulare oprită la gen.' + generation, 'warn');
+  }
+}
+
+function stepOnce() {
+  if (running) return;
+  step();
+}
+
+// ── RANDOMIZE / CLEAR ────────────────────────────────────────────────────────
+function randomize(density = 0.3) {
+  for (let i = 0; i < ROWS * COLS; i++)
+    grid[i] = Math.random() < density ? 1 : 0;
+  generation = 0;
+  prevAlive = 0; maxAlive = 0;
+  draw();
+  const alive = grid.reduce((a,b)=>a+b, 0);
+  updateMetrics(alive, 0);
+  addLog('Grilă randomizată (densitate 30%)', 'info');
+}
+
+function clearGrid() {
+  grid.fill(0);
+  generation = 0;
+  prevAlive = 0; maxAlive = 0;
+  draw();
+  updateMetrics(0, 0);
+  addLog('Grilă golită', 'warn');
+}
+
+// ── PATTERNS ─────────────────────────────────────────────────────────────────
+const PATTERNS = {
+  glider: [[0,1],[1,2],[2,0],[2,1],[2,2]],
+  blinker: [[1,0],[1,1],[1,2]],
+  block: [[0,0],[0,1],[1,0],[1,1]],
+  beehive: [[0,1],[0,2],[1,0],[1,3],[2,1],[2,2]],
+  pulsar: [
+    [0,2],[0,3],[0,4],[0,8],[0,9],[0,10],
+    [2,0],[2,5],[2,7],[2,12],
+    [3,0],[3,5],[3,7],[3,12],
+    [4,0],[4,5],[4,7],[4,12],
+    [5,2],[5,3],[5,4],[5,8],[5,9],[5,10],
+    [7,2],[7,3],[7,4],[7,8],[7,9],[7,10],
+    [8,0],[8,5],[8,7],[8,12],
+    [9,0],[9,5],[9,7],[9,12],
+    [10,0],[10,5],[10,7],[10,12],
+    [12,2],[12,3],[12,4],[12,8],[12,9],[12,10]
+  ],
+  gun: [
+    [0,24],[1,22],[1,24],[2,12],[2,13],[2,20],[2,21],[2,34],[2,35],
+    [3,11],[3,15],[3,20],[3,21],[3,34],[3,35],[4,0],[4,1],[4,10],[4,16],[4,20],[4,21],
+    [5,0],[5,1],[5,10],[5,14],[5,16],[5,17],[5,22],[5,24],[6,10],[6,16],[6,24],
+    [7,11],[7,15],[8,12],[8,13]
+  ],
+  lwss: [
+    [0,1],[0,2],[0,3],[0,4],[1,0],[1,4],[2,4],[3,0],[3,3]
+  ],
+  rpent: [[0,1],[0,2],[1,0],[1,1],[2,1]]
+};
+
+function loadPattern(name) {
+  clearGrid();
+  const cells = PATTERNS[name];
+  if (!cells) return;
+  const cr = Math.floor(ROWS / 2) - 8;
+  const cc = Math.floor(COLS / 2) - 8;
+  for (const [r, c] of cells) {
+    const nr = (cr + r + ROWS) % ROWS;
+    const nc = (cc + c + COLS) % COLS;
+    set(grid, nr, nc, 1);
+  }
+  generation = 0; prevAlive = 0; maxAlive = 0;
+  draw();
+  const alive = grid.reduce((a,b)=>a+b,0);
+  updateMetrics(alive, 0);
+  addLog('Pattern: ' + name.toUpperCase() + ' încărcat', 'info');
+}
+
+// ── CANVAS MOUSE ─────────────────────────────────────────────────────────────
+let drawing = false, erasing = false;
+canvas.addEventListener('mousedown', e => {
+  drawing = true;
+  const r = Math.floor(e.offsetY / CELL);
+  const c = Math.floor(e.offsetX / CELL);
+  erasing = get(grid, r, c) === 1;
+  paintCell(r, c);
+});
+canvas.addEventListener('mousemove', e => {
+  if (!drawing) return;
+  const r = Math.floor(e.offsetY / CELL);
+  const c = Math.floor(e.offsetX / CELL);
+  paintCell(r, c);
+});
+canvas.addEventListener('mouseup', () => { drawing = false; });
+canvas.addEventListener('mouseleave', () => { drawing = false; });
+
+function paintCell(r, c) {
+  if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return;
+  set(grid, r, c, erasing ? 0 : 1);
+  draw();
+}
+
+// ── CONTROLS ─────────────────────────────────────────────────────────────────
+function updateSpeed(val) {
+  intervalMs = parseInt(val);
+  document.getElementById('speedLabel').textContent = intervalMs + 'ms';
+  if (running) {
+    clearInterval(intervalId);
+    intervalId = setInterval(step, intervalMs);
+  }
+}
+
+function updateZoom(val) {
+  CELL = parseInt(val);
+  document.getElementById('zoomLabel').textContent = CELL + 'px';
+  initCanvas();
+  draw();
+}
+
+function changeGridSize(val) {
+  const was = running;
+  if (running) togglePlay();
+  ROWS = COLS = parseInt(val);
+  initGrids();
+  initCanvas();
+  draw();
+  updateMetrics(0, 0);
+  document.getElementById('sbGrid').textContent = ROWS + '×' + COLS;
+  addLog('Grilă redimensionată: ' + ROWS + '×' + COLS, 'warn');
+  updateBandOverlay();
+}
+
+function updateProcs(val) {
+  numProcs = parseInt(val);
+  document.getElementById('procCount').textContent = numProcs;
+  document.getElementById('sbProcs').textContent = numProcs;
+  updateProcChips();
+  updateBandOverlay();
+  if (showBands) draw();
+  const sp = SPEEDUP_TABLE[numProcs] || 1;
+  const eff = EFF_TABLE[numProcs] || 100;
+  addLog('MPI: ' + numProcs + ' proc → speedup ' + sp.toFixed(2) + '× (eff. ' + eff + '%)', 'info');
+}
+
+function toggleBands() {
+  showBands = !showBands;
+  const tog = document.getElementById('bandToggle');
+  tog.classList.toggle('on', showBands);
+  updateBandOverlay();
+  draw();
+}
+
+// ── PROC CHIPS ───────────────────────────────────────────────────────────────
+function updateProcChips() {
+  const chips = document.getElementById('procChips');
+  const bands = document.getElementById('bandContainer');
+  chips.innerHTML = '';
+  bands.innerHTML = '';
+  for (let i = 0; i < numProcs; i++) {
+    const chip = document.createElement('div');
+    chip.className = 'proc-chip active';
+    chip.textContent = 'P' + i;
+    chip.style.borderColor = PROC_COLORS[i];
+    chip.style.color = PROC_COLORS[i];
+    chip.style.background = PROC_COLORS[i] + '18';
+    chips.appendChild(chip);
+
+    const band = document.createElement('div');
+    band.className = 'band p' + i + ' active';
+    band.textContent = 'P' + i;
+    bands.appendChild(band);
+  }
+}
+
+// ── BAND OVERLAY ON CANVAS ───────────────────────────────────────────────────
+function updateBandOverlay() {
+  const overlay = document.getElementById('canvasBands');
+  overlay.innerHTML = '';
+  overlay.className = 'canvas-bands' + (showBands ? ' visible' : '');
+
+  if (!showBands) return;
+
+  const rowsPerProc = Math.floor(ROWS / numProcs);
+  for (let i = 0; i < numProcs; i++) {
+    const stripe = document.createElement('div');
+    stripe.className = 'canvas-band-stripe';
+    stripe.style.borderBottomColor = PROC_COLORS[i % PROC_COLORS.length] + '40';
+    overlay.appendChild(stripe);
+
+    const lbl = document.createElement('div');
+    lbl.className = 'canvas-band-label';
+    lbl.style.color = PROC_COLORS[i % PROC_COLORS.length];
+    lbl.style.top = (i * rowsPerProc * CELL + 4) + 'px';
+    lbl.textContent = 'RANK ' + i;
+    overlay.appendChild(lbl);
+  }
+}
+
+// ── LOG ──────────────────────────────────────────────────────────────────────
+function addLog(msg, type = '') {
+  const log = document.getElementById('logArea');
+  const ts = new Date().toLocaleTimeString('ro-RO', {hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const line = document.createElement('div');
+  line.className = 'log-line ' + type;
+  line.textContent = '[' + ts + '] ' + msg;
+  log.appendChild(line);
+  log.scrollTop = log.scrollHeight;
+  // keep max 50 lines
+  while (log.children.length > 50) log.removeChild(log.firstChild);
+}
+
+function logMPIStart() {
+  const rowsPerProc = Math.floor(ROWS / numProcs);
+  addLog('MPI_Init() → ' + numProcs + ' procese', 'info');
+  for (let i = 0; i < numProcs; i++) {
+    const from = i * rowsPerProc;
+    const to = (i === numProcs-1 ? ROWS : (i+1)*rowsPerProc) - 1;
+    addLog('Rank ' + i + ': linii [' + from + '–' + to + ']', '');
+  }
+  addLog('Halo exchange: MPI_Isend/Irecv', 'ok');
+  addLog('Topologie: toroidal 1D', 'ok');
+}
+
+// ── LOGO ANIMATION ───────────────────────────────────────────────────────────
+const GLIDER_FRAMES = [
+  [1,3,5,6,7], [0,2,5,6,7], [1,2,6,7,8]
+];
+let logoFrame = 0;
+setInterval(() => {
+  const spans = document.querySelectorAll('#logoIcon span');
+  spans.forEach((s,i) => s.classList.toggle('on', GLIDER_FRAMES[logoFrame].includes(i)));
+  logoFrame = (logoFrame + 1) % GLIDER_FRAMES.length;
+}, 500);
+
+// ── INIT ─────────────────────────────────────────────────────────────────────
+initGrids();
+initCanvas();
+updateProcChips();
+randomize();
+addLog('Sistema inițializat', 'ok');
+addLog('Conway\'s Game of Life v1.0', 'info');
+addLog('Grilă: ' + ROWS + '×' + COLS, '');
+addLog('Celule: ' + (ROWS*COLS).toLocaleString(), '');
+</script>
+</body>
+</html>
